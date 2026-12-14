@@ -1,0 +1,28 @@
+{
+  "description": "Synthetic single-layer dispatch. Each rank owns two tokens. Send one activation per token per distinct remote destination rank.",
+  "rank_to_node": [0, 1],
+  "placements": {
+    "AB_CD": {"A": 0, "B": 0, "C": 1, "D": 1},
+    "AC_BD": {"A": 0, "B": 1, "C": 0, "D": 1}
+  },
+  "traces": {
+    "paired": [
+      {"source_rank": 0, "tokens": [["A", "B"], ["C", "D"]]},
+      {"source_rank": 1, "tokens": [["A", "B"], ["C", "D"]]}
+    ],
+    "split": [
+      {"source_rank": 0, "tokens": [["A", "C"], ["B", "D"]]},
+      {"source_rank": 1, "tokens": [["A", "C"], ["B", "D"]]}
+    ]
+  },
+  "expected": {
+    "paired": {
+      "AB_CD": {"remote_copies": 2, "dispatch_matrix": [[0, 1], [1, 0]]},
+      "AC_BD": {"remote_copies": 4, "dispatch_matrix": [[0, 2], [2, 0]]}
+    },
+    "split": {
+      "AB_CD": {"remote_copies": 4, "dispatch_matrix": [[0, 2], [2, 0]]},
+      "AC_BD": {"remote_copies": 2, "dispatch_matrix": [[0, 1], [1, 0]]}
+    }
+  }
+}
