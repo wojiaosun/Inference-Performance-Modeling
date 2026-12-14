@@ -1,0 +1,9 @@
+{
+  "device": "NVIDIA H100 SXM",
+  "nominal_memory_GB": 80,
+  "peak_hbm_GB_s": 3350,
+  "source": "https://www.nvidia.com/en-us/data-center/h100/",
+  "nodes": 1,
+  "devices_per_node": 8,
+  "topology_assumption": "One node, all TP groups local"
+}

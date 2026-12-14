@@ -1,0 +1,6 @@
+{
+  "phase": "decode",
+  "global_active_sequences": 64,
+  "cached_tokens_per_sequence": 4096,
+  "new_tokens_per_sequence": 1
+}

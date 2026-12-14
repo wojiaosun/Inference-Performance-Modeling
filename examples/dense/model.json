@@ -1,0 +1,12 @@
+{
+  "name": "Illustrative GQA + SwiGLU blocks",
+  "layers": 32,
+  "hidden_size": 4096,
+  "query_heads": 32,
+  "kv_heads": 8,
+  "head_dim": 128,
+  "ffn_width": 14336,
+  "weight_bytes": 2,
+  "kv_bytes": 2,
+  "activation_bytes": 2
+}

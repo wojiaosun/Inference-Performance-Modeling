@@ -1,0 +1,6 @@
+{
+  "algorithm": "ring_all_reduce",
+  "assumption": "Illustrative parameters per ring step, not measured H100 performance",
+  "startup_us": 1.0,
+  "effective_one_way_GB_s": 200.0
+}

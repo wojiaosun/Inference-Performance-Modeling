@@ -1,54 +1,52 @@
-# Roadmap · 开发路线图
+# Inference performance modeling · 开发路线图
 
-[English overview](README.md) · [中文介绍](README.zh-CN.md) · [Measurement notes](docs/methodology.md)
+[Overview](README.md) · [中文设计与公式](docs/design.zh-CN.md) · [MoE measurement contract](docs/methodology.md)
 
-**First user** — An inference engineer with a token-to-expert trace who needs to decide which placements to run on a cluster. The first release should work on a laptop.
+The milestones follow the prediction chain. Each stage exports intermediate results so errors can be isolated before they reach a serving recommendation. Checkmarks denote examples that run today.
 
-**首版目标**　输入一次真实或合成的路由记录，对比不同专家放置下的跨节点流量及负载。无需多卡集群即可复现结果。
+## v0.1 · Independent inputs and static accounting / 独立配置与静态分析
 
-## v0.1 · Trace to traffic / 从路由到通信矩阵
+- [x] Separate model, hardware, workload, parallel plan and communication parameters in the [dense example](examples/dense).
+- [x] Check four hand-computable [MoE routing matrices](examples/two-ranks.json).
+- [ ] Normalize dense and MoE model configs. Define units and validation errors. Export per-layer FLOPs, weights, activations, KV and workspace.
+- [ ] Add four ranks on two nodes to distinguish remote-rank traffic from cross-node traffic.
 
-- [x] Publish a two-rank counterexample with four independently checkable matrices.
-- [ ] Define a versioned input format for steps, layers, source ranks, expert IDs, placements and node mappings.
-- [ ] Validate IDs, top-k and ownership. Test empty ranks, local-only traffic, shared destinations and asymmetric traffic.
-- [ ] Build a CPU reference implementation. Export expert counts, sender × receiver matrices, inter-node copies and busiest ranks as JSON.
-- [ ] Provide a single comparison command and an example report for two placements.
+**验收**　复现八卡示例和路由矩阵，检查收发守恒。只改通信带宽时权重和 KV 结果必须不变。给出不支持的分片与容量不足的具体原因。
 
-**Release gate / 验收** — Both example rankings must match the fixture. Sum of sends must equal sum of receives. A second fixture with multiple ranks per node must distinguish same-node traffic from cross-node traffic. Malformed data should point to the failing step and layer.
+## v0.2 · Parallel planner and fabric / 并行映射与通信模型
 
-## v0.2 · Placement under changing traffic / 放置策略与负载变化
+- [ ] Materialize TP, PP, DP, attention DP and EP groups, pipeline stages, expert ownership and optional replication.
+- [ ] Emit AllReduce, AllGather, ReduceScatter, All-to-All and P2P requests. Map them to a topology and compare ring and hierarchical plans.
+- [ ] Compare contiguous, random and co-activation-aware placement on held-out routing windows.
 
-- [ ] Add contiguous and seeded random baselines, then a placement heuristic using expert co-activation.
-- [ ] Keep expert capacity per rank fixed. Report load imbalance and busiest links alongside total copies.
-- [ ] Tune on early windows and test on later ones. Include a workload shift that reverses the best placement.
+**验收**　同一逻辑通信图更换链路时，消息语义不变。核对每个 Rank 的分片、发送矩阵、跨节点流量和最忙链路，展示一个放置策略失效的窗口。
 
-**Release gate / 验收** — Publish a reproducible comparison with seeds, constraints, window boundaries and at least one case where the heuristic loses. Report both traffic and compute imbalance.
+## v0.3 · Calibrated costs / 单算子及通信校准
 
-## v0.3 · Predict and validate latency / 延迟建模与实测校准
+- [ ] Separate roofline bounds from measured curves for GEMM, grouped GEMM, GQA, MLA, dispatch and combine.
+- [ ] Index results by device, topology, kernel, backend version, dtype and shape. Add a second hardware profile with explicit calibration coverage.
 
-- [ ] Measure grouped GEMM, dispatch and combine separately on one documented platform.
-- [ ] Capture per-rank timing, message sizes, backend version, precision and overlap assumptions.
-- [ ] Fit on a subset of configurations. Compare predictions with held-out runs and a simple bandwidth baseline.
-- [ ] Evaluate a top-3 shortlist against exhaustive measurement on a small grid.
+**验收**　在留出形状上与带宽基线比较，发布中位数和 P95 误差、测量方差及外推标记。无实测数据的平台保留理论估计标签。
 
-**Release gate / 验收** — Publish reproducible measurements, median and P95 absolute percentage error, ranking correlation and shortlist regret. Explain the largest misses. Keep unsupported hardware explicitly uncalibrated.
+## v0.4 · Execution graph and trace alignment / 执行图与误差定位
 
-## v0.4 · Dense baseline and cost interface / Dense 基线与成本接口
+- [ ] Schedule stream dependencies, CPU launch gaps, pipeline bubbles and concurrent SM, HBM and fabric demand.
+- [ ] Align simulated events and Torch Profiler by step, layer and rank. Export predicted and observed critical paths.
 
-- [ ] Extend the grouped GEMM model with a dense FFN reference. Report FLOPs, minimum weight traffic, arithmetic intensity and roofline bounds separately from fitted latency.
-- [ ] Define a versioned file format for shape, parallel layout, precision, topology and routing assumptions. Return units, component costs and calibration provenance.
-- [ ] Add a minimal offline consumer and compatibility tests for unsupported schema versions.
+**验收**　核对串行与理想重叠参照，保留未匹配事件和误差残差。用一次受控干预验证端到端收益。
 
-**Release gate / 验收** — Match a hand-calculated dense layer and a routed layer. Preserve the distinction between analytical bounds and measured time. Allow other projects to consume a frozen result without importing this repository.
+## v0.5 · Serving simulation / 服务仿真
 
-## v0.5 · Explain prediction errors / 预测误差归因
+- [ ] Replay arrivals, continuous batches, chunked prefill, cache pressure, preemption and disaggregated KV transfers.
+- [ ] Compare colocated and disaggregated pools under matched hardware and workload budgets.
 
-- [ ] Align a predicted execution graph with a sanitized profiler trace using layer, step and rank identifiers.
-- [ ] Separate waiting on dependencies, exposed communication and overlapping kernels. Record unmatched events and the unexplained residual.
-- [ ] Test one proposed optimization against a controlled run on the same workload.
+**验收**　对照真实服务报告 TTFT、TPOT 分布、吞吐、SLO Goodput、拒绝率和单位成本，分别核验排队与执行时间。
 
-**Release gate / 验收** — Publish a trace comparison with observed and predicted step time, a critical path and an independently measured intervention. Avoid adding overlapping kernel durations or claiming causal effects without a control.
+## v1.0 · Configuration search / 自动优化与对外接口
 
-## First contribution / 首个开发任务
+- [ ] Search layouts, precision, microbatches, placement and pool ratios. Export feasibility reasons and Pareto points.
+- [ ] Provide versioned cost files, a Python API, CLI and reports for topology, critical path and prediction errors.
 
-Add a four-rank fixture with ranks 0 and 1 on one node and ranks 2 and 3 on another. Route one token from rank 0 to experts on ranks 1 and 2. Expect two remote-rank copies, exactly one cross-node copy and zero sends from the other three ranks. This catches implementations that treat all remote traffic as inter-node traffic.
+**验收**　对小规模穷举网格公布预测排序、前三候选损失和搜索耗时。让协同设计工具可以离线读取成本文件，让调度实验可以替换服务时间模型。
+
+**[Regression test / 回归测试](examples/dense/test_compare.py)**　保持八卡配置不变，将有效带宽从 200 改为 100 GB/s。仅带宽项应翻倍，启动项、通信量、权重和 KV 均不变。
