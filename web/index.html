@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Inference Lab · MoE 推理建模</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <div class="brand">
+          <svg viewBox="0 0 32 32" width="33" height="33" aria-hidden="true">
+            <path fill="#4c5bfa" d="M1 9 16 1l15 8-15 8Z" />
+            <path fill="#737ffe" d="m1 16 4-2.2L16 20l11-6.2 4 2.2-15 8Z" />
+            <path fill="#2836ae" d="m1 23 4-2.2L16 27l11-6.2 4 2.2-15 8Z" /></svg
+          >Inference Lab
+        </div>
+        <span class="divider"></span><span class="navtitle">推理性能建模</span>
+        <button id="help"><i data-icon="book"></i>计算方法</button>
+        <button id="export" class="primary" disabled><i data-icon="download"></i>导出报告</button>
+      </nav>
+    </header>
+    <main>
+      <section class="heading">
+        <div>
+          <h1>MoE 吞吐分析</h1>
+          <p>比较不同并行策略下的吞吐上限、显存占用与资源瓶颈。</p>
+        </div>
+        <span class="tag"><b></b> Decode &nbsp; / &nbsp; BF16 &nbsp; / &nbsp; 解析估算</span>
+      </section>
+      <div class="workspace">
+        <aside class="card">
+          <div class="title">
+            <h2><i data-icon="sliders"></i>实验配置</h2>
+            <button id="reset" class="plain"><i data-icon="reset"></i>重置</button>
+          </div>
+          <form id="controls">
+            <div class="formgroup">
+              <div class="label">
+                <label for="model">模型配置</label
+                ><button type="button" class="plain" id="upload">
+                  <i data-icon="upload"></i>导入 JSON
+                </button>
+              </div>
+              <input type="file" hidden accept=".json" id="file" />
+              <select id="model">
+                <option value="preset">Qwen3-30B-A3B</option>
+              </select>
+              <small id="modelinfo"></small>
+            </div>
+            <div class="formgroup">
+              <label for="gpu">GPU 型号</label
+              ><select id="gpu"></select>
+              <label>GPU 数量</label>
+              <div class="segments" id="counts" role="group" aria-label="GPU 数量"></div>
+              <label for="gpus_per_node">单节点卡数</label
+              ><select id="gpus_per_node"></select>
+            </div>
+            <div class="formgroup">
+              <div class="label">
+                <label for="batch">全局 Batch Size</label
+                ><input type="number" id="batch" min="1" max="65536" required />
+              </div>
+              <input id="batchslider" aria-label="调节 Batch Size" type="range" min="0" max="12" />
+              <div class="ends"><span>1</span><span>4,096</span></div>
+              <label for="context">已缓存上下文长度</label>
+              <div class="unit">
+                <input id="context" type="number" min="1" required /><span>tokens</span>
+              </div>
+              <label for="plan">并行策略</label
+              ><select id="plan"></select>
+            </div>
+            <details>
+              <summary>带宽与显存预留</summary>
+              <label for="local_gbps">节点内单卡发送带宽</label>
+              <div class="unit">
+                <input id="local_gbps" type="number" min=".001" step="any" required /><span
+                  >GB/s</span
+                >
+              </div>
+              <label for="node_gbps">跨节点单向总带宽 / 节点</label>
+              <div class="unit">
+                <input id="node_gbps" type="number" min=".001" step="any" required /><span
+                  >GB/s</span
+                >
+              </div>
+              <label for="reserve_gib">每卡预留</label>
+              <div class="unit">
+                <input id="reserve_gib" type="number" min="0" step="any" required /><span>GiB</span>
+              </div>
+            </details>
+            <button type="submit" class="primary run"><i data-icon="play"></i>重新计算</button>
+          </form>
+        </aside>
+        <div id="results">
+          <div id="error" role="alert" hidden></div>
+          <section class="hero" id="metrics" aria-live="polite"></section>
+          <div class="plots">
+            <section class="card curves">
+              <div class="title">
+                <h2>吞吐曲线</h2>
+                <span class="sub">输出 token/s</span>
+              </div>
+              <div id="legend"></div>
+              <div id="chart"></div>
+              <div class="caption">全局 Batch Size · 对数刻度 · 点击切换批量</div>
+            </section>
+            <section class="card resource">
+              <div class="title">
+                <h2>瓶颈分析</h2>
+                <span class="sub">ms / step</span>
+              </div>
+              <div id="bars"></div>
+            </section>
+          </div>
+          <section class="card compare">
+            <div class="title">
+              <h2>并行策略对比 <span id="num"></span></h2>
+              <span class="sub">点击行查看该策略</span>
+            </div>
+            <div class="scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>并行策略</th>
+                    <th>吞吐上限 <small>tok/s</small></th>
+                    <th>单步下界 <small>ms</small></th>
+                    <th>每卡占用 <small>GiB</small></th>
+                    <th>主要限制</th>
+                  </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card" id="breakdown"></section>
+        </div>
+      </div>
+      <footer>
+        固定批量 · 每步每序列生成 1 个 token · 均匀 Top-K 路由 · 理想资源重叠 · 未经真机校准
+      </footer>
+    </main>
+    <dialog id="method">
+      <div class="title">
+        <h2>计算方法与边界</h2>
+        <button id="close" aria-label="关闭">✕</button>
+      </div>
+      <h3>支持的模型</h3>
+      <p>
+        单步 BF16 Decode，所有层均为 GQA + 路由 SwiGLU。可导入兼容的 Qwen3 MoE
+        配置，文件只在本机解析。模型不含共享专家、滑窗、量化或投机解码。
+      </p>
+      <h3>专家读多少权重？</h3>
+      <p>
+        每个专家有 3 × H × I 个参数。单个副本处理 B / DP 个 token，假设各 token 独立均匀选出 K
+        个不同专家。每层期望触达 E × [1 − (1 − K / E) ^ (B / DP)] 个专家，每个被选中的分片从 HBM
+        读取一次。
+      </p>
+      <h3>并行策略如何解释？</h3>
+      <p>
+        总卡数 = TP × EP × DP。TP 在节点内切分 Attention 和专家，EP 分片专家并对 Attention 分流，DP
+        复制整个组。KV 头不足时复制，Router、Embedding 和 LM Head 在每卡复制。按目的 Rank
+        去重，分别统计 Dispatch 和 Combine。
+      </p>
+      <h3>吞吐上限</h3>
+      <p>
+        按平均负载的 Rank 计算各项资源时间，取最大值作为乐观单步下界。全局 Batch Size
+        除以单步秒数得到输出 token/s。曲线按 2
+        的幂采样并加入当前批量，展示当前与可对照策略。无数据点表示该批量不满足分片或容量条件。
+      </p>
+      <h3>局限</h3>
+      <p>
+        显存按十进制 GB 转 GiB，含预留。带宽单位是
+        GB/s。通信参数为可修改的假设。未计启动开销、核函数效率、激活流量、调度、长尾和队列。自动选择只比较当前批量的解析上限，真实排名需实测。
+      </p>
+    </dialog>
+  </body>
+</html>
