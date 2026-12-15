@@ -1,0 +1,10 @@
+{
+  "gpu": "H100 SXM",
+  "gpus": 8,
+  "gpus_per_node": 8,
+  "batch": 32,
+  "context": 2048,
+  "reserve_gib": 4,
+  "local_gbps": 200,
+  "node_gbps": 50
+}

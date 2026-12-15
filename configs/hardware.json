@@ -1,0 +1,5 @@
+{
+  "H100 SXM": {"memory_gb": 80, "hbm_gbps": 3350, "bf16_tflops": 989},
+  "H200 SXM": {"memory_gb": 141, "hbm_gbps": 4800, "bf16_tflops": 989},
+  "A100 SXM": {"memory_gb": 80, "hbm_gbps": 2039, "bf16_tflops": 312}
+}
