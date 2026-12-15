@@ -2,11 +2,52 @@
 
 [简体中文](README.zh-CN.md) · [Roadmap](ROADMAP.md) · [Measurement notes](docs/methodology.md) · [Design notes in Chinese](docs/design.zh-CN.md)
 
-**Which deployment plans deserve a real benchmark, and why did a measured run miss its prediction?**
+**How fast could a MoE model decode at this batch size, and which resource limits it?** Compare layouts on the same global workload before spending GPU time. The Python CLI and local dashboard share one analytical engine.
 
-This project aims to model dense and MoE inference from one operator to a serving cluster. It will compare feasible plans under memory, latency and cost constraints, then use traces to check the predicted gains.
+## Run it locally
 
-**Available today** — Two CPU-only Python examples cover dense sharding and MoE routing. General model import, calibrated latency, execution simulation and configuration search are [planned](ROADMAP.md).
+Python 3.10+ and a modern browser. No packages, GPU, model weights or external services are needed.
+
+```sh
+python3 serve.py
+```
+
+Open [127.0.0.1:8765](http://127.0.0.1:8765/). Import a compatible Qwen3 MoE config, choose the GPU and topology, then select a table row or a point on the batch curve. Export the run, inputs, candidate layouts and estimates as JSON.
+
+![Local MoE dashboard showing throughput, resource limits and parallel layouts](docs/dashboard.png)
+
+```sh
+python3 -m modeling
+python3 -m modeling --model configs/qwen3-30b-a3b.json --run configs/decode.json --json
+python3 -m unittest discover -s tests -v
+```
+
+**Scope** — One BF16 decode token per sequence with a fixed cache length. The [sample model](configs/qwen3-30b-a3b.json) uses the architecture fields from [Qwen3-30B-A3B](https://huggingface.co/Qwen/Qwen3-30B-A3B/blob/main/config.json). The parser requires unquantized, untied, fully routed Qwen3 MoE layers with full attention. Available [GPU profiles](configs/hardware.json) use [A100](https://www.nvidia.com/en-us/data-center/a100/), [H100](https://www.nvidia.com/en-us/data-center/h100/) and [H200](https://www.nvidia.com/en-us/data-center/h200/) SXM specifications, with dense BF16 peaks and decimal GB. Interconnect rates in [decode.json](configs/decode.json) are editable assumptions in GB/s.
+
+## Read a result
+
+- For one H100 SXM, batch 32 and 2,048 cached tokens, uniform top-8 routing touches an expected 111.77 of 128 experts per layer. The model reads 47.153 GiB of routed weights, 2.291 GiB of other projection weights and 6 GiB of KV. At peak HBM bandwidth this gives **17.771 ms and about 1,801 output tokens/s**.
+- For the eight-GPU default the engine ranks 10 layouts at batch 32. TP4 × EP2 leads this analytical comparison at **13,018 tokens/s**. TP stays inside a node, EP shards experts and splits the attention batch, and DP replicates that group. The total device count is TP × EP × DP. Router, embedding and LM head are replicated. KV heads replicate when TP exceeds the KV head count.
+- The time floor is the largest of compute, HBM, local injection and node egress times at mean load. Memory checks include the next KV token and a configurable reserve. No kernel calibration, link startup, imbalance, activation traffic, contention or queueing is included. The results are optimistic scenario estimates. A candidate may still fail to fit or lose on real hardware.
+
+## MoE implementation plan
+
+| Milestone | Progress | Next check |
+| --- | --- | --- |
+| M0 · Expert layer | Uniform top-k occupancy, FLOPs and weight bytes | Extend to skew and measured routes |
+| M1 · Whole model | Qwen3 MoE BF16 decode and memory filter | Match more architectures and runtime allocations |
+| M2 · Parallelism | TP, independent DP and attention DP with EP | Compare per-rank traces |
+| M3 · Communication | Mixed layouts, ring reductions and dispatch/combine | Measure backend startup and overlap |
+| M4 · Hardware | Three GPU profiles and node bandwidth scenarios | Calibrate topology and pipeline stages |
+| M5 · Model variants | Planned | MLA, dense prefix layers, shared experts, quantization |
+| M6 · Serving | Planned | Prefill, continuous batching, TTFT, TPOT and goodput |
+| M7 · Validation | Batch sweep and layout ranking available | Validate shortlist regret and profiler gaps |
+
+[Detailed derivations and checkpoints (中文)](docs/moe-throughput-plan.zh-CN.md) · [Roadmap](ROADMAP.md)
+
+## Earlier reference experiments
+
+The five files below are the original dense teaching example. For the MoE dashboard, edit [configs](configs) and inspect the [modeling package](modeling).
 
 ## Separate the inputs before predicting time
 

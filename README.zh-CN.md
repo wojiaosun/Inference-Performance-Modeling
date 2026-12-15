@@ -2,11 +2,61 @@
 
 [English](README.md) · [开发路线图](ROADMAP.md) · [测量方法](docs/methodology.md) · [技术设计与实验](docs/design.zh-CN.md)
 
-**给定模型、硬件和请求负载，哪些并行与部署方案值得上机？实测偏离预测时，差距来自哪里？**
+**输入模型配置、推理负载、GPU 型号和卡数，估算 MoE 模型的 Decode 吞吐上限，找出限制速度的资源，并比较不同并行方案。**
 
-项目目标是建立可解释的 Dense 与 MoE 推理性能模型。从一次 Prefill 或 Decode 的算子开销出发，逐步预测多卡执行时间、在线服务延迟和单位成本，最后用实测检验优化建议。
+## 快速开始
 
-**目前可跑**　两个纯 Python 示例分别检查 Dense 分片开销与 MoE 路由。下表是目标设计。通用配置导入、执行仿真、Profiler 对齐和自动搜索见[开发路线](ROADMAP.md)。
+在仓库根目录用 Python 3.10+ 启动，无需第三方依赖、GPU 或模型权重。
+
+```sh
+python3 serve.py
+```
+
+访问 [本地前端](http://127.0.0.1:8765/)。导入兼容的 Qwen3 MoE 配置，选择 GPU、卡数和每节点卡数。点击曲线切换 Batch，点击表格切换并行方案。展开带宽设置可模拟跨机环境，右上角可以导出 JSON。后端默认只监听本机。
+
+![MoE 吞吐分析、瓶颈与并行方案对比](docs/dashboard.png)
+
+前端与命令行共用同一套 [Python 建模核心](modeling)。
+
+```sh
+python3 -m modeling
+python3 -m modeling --model configs/qwen3-30b-a3b.json --run configs/decode.json --json
+python3 -m unittest discover -s tests -v
+```
+
+| 输入 | 从哪里改 | 目前支持 |
+| --- | --- | --- |
+| 模型结构 | [模型 JSON](configs/qwen3-30b-a3b.json) | 取自 [Qwen3-30B-A3B 官方配置](https://huggingface.co/Qwen/Qwen3-30B-A3B/blob/main/config.json) 的结构字段。支持全层 MoE、无共享专家、非滑窗、未量化、输入输出权重不绑定的 qwen3_moe |
+| 推理负载 | [运行配置](configs/decode.json) | BF16，每个序列每步输出一个 token，固定全局批量和已有上下文长度 |
+| 设备与节点 | [硬件规格表](configs/hardware.json) | [A100](https://www.nvidia.com/en-us/data-center/a100/)、[H100](https://www.nvidia.com/en-us/data-center/h100/)、[H200](https://www.nvidia.com/en-us/data-center/h200/) SXM，1–64 卡，卡数为 2 的幂，每节点至多 8 卡 |
+| 并行与通信 | [布局枚举](modeling/parallel.py) · [通信估算](modeling/communication.py) | 节点内 TP、独立 DP、Attention 分流配合 EP、混合分组；节点内每卡与跨节点每节点的单向带宽分别设置 |
+
+## 如何解读默认实验
+
+固定全局 B=32、已有上下文 2048。一个副本每层处理 B/DP 个不同 token。若每个 token 从 E 个专家中独立均匀选择 K 个不同专家，期望触达数为 **E × [1 − (1 − K/E)^(B/DP)]**。常驻权重按全部专家算，计算量按路由次数算，访存量按去重后的专家权重算。
+
+- **单卡 H100 SXM**　每层预计触达 111.77 个专家。全模型每步读取约 47.153 GiB 专家权重、2.291 GiB 其他投影权重和 6 GiB 已有 KV。HBM 下界约 17.771 ms，对应约 **1,801 token/s**。
+- **八卡 H100 SXM**　默认扫描 10 种布局。TP4 × EP2 在这一组假设下排名第一，约 **13,018 token/s**。TP 切分 Attention 和专家，EP 分片专家并分流 Attention，DP 复制整组。此处总卡数为 TP × EP × DP。
+- **瓶颈**　对平均 Rank 负载求计算、HBM、节点内发送和跨节点出口四项时间，取最大值。容量检查包含下一 token 的 KV 和配置的预留。通信带宽是可调假设。当前忽略启动延迟、算子效率、激活流量、路由长尾和排队，尚未真机校准。
+
+## MoE 实施计划
+
+| 阶段 | 当前进度 | 接下来验证 |
+| --- | --- | --- |
+| M0 单层专家 | 均匀路由、参数量、FLOPs 和权重读取 | 热点分布、真实路由和逐 Rank 负载 |
+| M1 单卡整模 | Qwen3 MoE Decode 与显存筛选 | 运行时峰值、更多模型结构 |
+| M2 多卡并行 | TP、DP、EP 和 KV 头复制 | 实测分片和慢 Rank |
+| M3 混合并行与通信 | Ring AllReduce、Dispatch、Combine | 启动成本、后端差异和通信重叠 |
+| M4 多机与硬件 | 三种设备和跨节点带宽情景 | 网卡亲和、拓扑与 PP 流水线 |
+| M5 复杂架构 | 待实现 | MLA、共享专家、Dense 前置层、量化 |
+| M6 服务仿真 | 待实现 | Prefill、连续批处理、TTFT、TPOT 和 Goodput |
+| M7 校准与优化 | 已有批量扫描和布局排序 | 真机对照、前三候选损失与 Trace 归因 |
+
+[分步推导、双卡对照和验收数据](docs/moe-throughput-plan.zh-CN.md) · [工程路线图](ROADMAP.md)
+
+## 早期参考实验
+
+下面的五份配置来自最初的 Dense 教学示例。MoE 前端实际使用上方的 [configs](configs) 和 [modeling](modeling)。
 
 ## 哪些因素可以独立替换？
 

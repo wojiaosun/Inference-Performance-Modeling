@@ -2,9 +2,27 @@
 
 [Overview](README.md) · [中文设计与公式](docs/design.zh-CN.md) · [MoE measurement contract](docs/methodology.md)
 
-The milestones follow the prediction chain. Each stage exports intermediate results so errors can be isolated before they reach a serving recommendation. Checkmarks denote examples that run today.
+## MoE track · 当前交付与下一步
+
+[完整推导与验收数据](docs/moe-throughput-plan.zh-CN.md) · [Local dashboard](README.md) · [Tests](tests/test_modeling.py)
+
+| Stage | Delivered | Remaining validation |
+| --- | --- | --- |
+| M0–M1 | Uniform top-k, Qwen3 MoE projection, KV, FFN and LM head costs | Trace-driven active sets and runtime memory |
+| M2–M3 | TP/EP/DP layouts, KV replication, per-lane dispatch and combine, ring bytes | Rank skew, collectives and overlap on hardware |
+| M4 | Three SXM profiles, per-node egress and per-device local traffic | Physical fabric, NIC contention and pipeline schedules |
+| M5–M6 | Planned | Shared experts, MLA, quantization, prefill and online serving |
+| M7 | CLI and web batch sweep, layout ranking and JSON export | Measured validation, Pareto search and shortlist regret |
+
+**Next experiment** — Feed the two-rank fixture into the general cost engine. Preserve source rank, activation co-occurrence and per-rank compute. Compare the slowest-rank projection with the current uniform mean for a fixed layout.
+
+## Wider engineering roadmap
+
+The milestones follow the prediction chain. Each stage exports intermediate results so errors can be isolated before they reach a serving recommendation. Checkmarks denote runnable examples or implemented subsets.
 
 ## v0.1 · Independent inputs and static accounting / 独立配置与静态分析
+
+- [x] Add a BF16 Qwen3 MoE cost engine with CLI, browser dashboard and exportable layout comparisons.
 
 - [x] Separate model, hardware, workload, parallel plan and communication parameters in the [dense example](examples/dense).
 - [x] Check four hand-computable [MoE routing matrices](examples/two-ranks.json).
@@ -15,6 +33,7 @@ The milestones follow the prediction chain. Each stage exports intermediate resu
 
 ## v0.2 · Parallel planner and fabric / 并行映射与通信模型
 
+- [x] Estimate regular TP/EP/DP groups and same-node vs cross-node traffic.
 - [ ] Materialize TP, PP, DP, attention DP and EP groups, pipeline stages, expert ownership and optional replication.
 - [ ] Emit AllReduce, AllGather, ReduceScatter, All-to-All and P2P requests. Map them to a topology and compare ring and hierarchical plans.
 - [ ] Compare contiguous, random and co-activation-aware placement on held-out routing windows.
